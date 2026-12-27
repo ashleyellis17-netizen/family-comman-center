@@ -1,4 +1,5 @@
 'use client';
+import { VoiceButton } from '@/components/food/voice-button';
 
 import { useState } from 'react';
 import { Check, Clock, Loader2, Send, X } from 'lucide-react';
@@ -77,6 +78,7 @@ export function Wishlist({ initial }: { initial: GrocerySnapshot }) {
 
   return (
     <div className="flex flex-col gap-6">
+      <div className="flex items-center gap-3"><VoiceButton label="Say an item" onResult={setName} /> Speak an item, then review and add it.</div>
       <form onSubmit={onSubmit} className="flex flex-col gap-3 rounded-2xl bg-card border border-border/50 p-4 shadow-sm md:flex-row md:items-end">
         <div className="flex flex-1 flex-col gap-2">
           <Label htmlFor="wish-name">What would you like?</Label>
