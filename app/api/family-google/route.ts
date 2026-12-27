@@ -39,7 +39,7 @@ export async function GET(req: Request) {
   try {
     await init();
     if (params.has('connect')) {
-      const state = randomUUID();
+      const state = randomUUID() + (params.has('inbox') ? '-mail' : '');
       jar.set('google_state', state + ':' + ids.join(':'), {
         httpOnly: true,
         secure: true,
@@ -56,7 +56,10 @@ export async function GET(req: Request) {
             access_type: 'offline',
             prompt: 'select_account consent',
             scope:
-              'openid email https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/gmail.send',
+              'openid email https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/gmail.send' +
+              (params.has('inbox')
+                ? ' https://www.googleapis.com/auth/gmail.readonly'
+                : ''),
           }),
       );
     }
@@ -143,7 +146,26 @@ export async function POST(req: Request) {
       (r) => r.owner_id === (actor.kind === 'user' ? actor.userId : null),
     );
     const sending = body.action === 'send';
-    const row = sending ? me || rows[0] : me;
+    const shared = ['family', 'create', 'edit', 'remove'].includes(body.action);
+    const row = shared
+      ? rows.find(
+          (r) =>
+            r.address.toLowerCase() ===
+            process.env.FAMILY_CALENDAR_OWNER?.trim().toLowerCase(),
+        )
+      : sending
+        ? me || rows[0]
+        : me;
+    if (
+      shared &&
+      (!row ||
+        !process.env.FAMILY_CALENDAR_ID?.trim().endsWith(
+          '@group.calendar.google.com',
+        ))
+    )
+      return json({
+        error: 'Set up the shared Google calendar in Google Accounts first.',
+      });
     if (!row) return json({ error: 'A parent needs to connect Google first.' });
     if (body.action === 'disconnect') {
       await pool.query(
@@ -167,6 +189,109 @@ export async function POST(req: Request) {
       Authorization: 'Bearer ' + t.access_token,
       'Content-Type': 'application/json',
     };
+    if (body.action === 'inbox') {
+      const base = 'https://gmail.googleapis.com/gmail/v1/users/me/messages';
+      const res = await fetch(base + '?labelIds=INBOX&maxResults=10', {
+        headers,
+        cache: 'no-store',
+      });
+      if (!res.ok)
+        return json({ error: 'Reconnect with inbox access to see messages.' });
+      const messages = await Promise.all(
+        ((await res.json()).messages || []).map(
+          async ({ id }: { id: string }) => {
+            const detail = await fetch(
+              base +
+                '/' +
+                id +
+                '?format=metadata&metadataHeaders=Subject&metadataHeaders=From',
+              { headers, cache: 'no-store' },
+            );
+            if (!detail.ok) throw Error();
+            const m = await detail.json(),
+              field = (key: string) =>
+                m.payload.headers.find((v: any) => v.name.toLowerCase() === key)
+                  ?.value;
+            return {
+              id,
+              subject: field('subject'),
+              from: field('from'),
+              snippet: m.snippet,
+              address: row.address,
+            };
+          },
+        ),
+      );
+      return json({ messages }, { headers: { 'Cache-Control': 'no-store' } });
+    }
+    if (shared) {
+      const base =
+        'https://www.googleapis.com/calendar/v3/calendars/' +
+        encodeURIComponent(process.env.FAMILY_CALENDAR_ID!.trim()) +
+        '/events';
+      if (body.action === 'family') {
+        const start = new Date(body.start),
+          end = new Date(body.end);
+        if (!(end > start) || +end - +start > 45 * 86400000) throw Error();
+        const q = new URLSearchParams({
+          singleEvents: 'true',
+          orderBy: 'startTime',
+          maxResults: '2500',
+          timeMin: start.toISOString(),
+          timeMax: end.toISOString(),
+        });
+        const events = [];
+        do {
+          const res = await fetch(base + '?' + q, {
+            headers,
+            cache: 'no-store',
+          });
+          if (!res.ok) throw Error();
+          const data = await res.json();
+          for (const e of data.items || [])
+            events.push({
+              id: e.id,
+              title: e.summary || 'Busy',
+              start: e.start.dateTime || e.start.date,
+              end: e.end.dateTime || e.end.date,
+              etag: e.etag,
+              repeat: !!e.recurringEventId,
+            });
+          if (!data.nextPageToken) break;
+          q.set('pageToken', data.nextPageToken);
+        } while (true);
+        return json({ events });
+      }
+      const create = body.action === 'create',
+        remove = body.action === 'remove';
+      if (!create && (!/^[a-zA-Z0-9_-]+$/.test(body.id) || !body.etag))
+        throw Error();
+      const point = (value: string) =>
+        body.allDay
+          ? { date: value }
+          : { dateTime: new Date(value).toISOString() };
+      if (
+        !remove &&
+        (!body.title?.trim() ||
+          !(Date.parse(body.end) > Date.parse(body.start)))
+      )
+        return json({ error: 'Check the title and end time.' });
+      const res = await fetch(base + (create ? '' : '/' + body.id), {
+        headers: { ...headers, ...(create ? {} : { 'If-Match': body.etag }) },
+        method: create ? 'POST' : remove ? 'DELETE' : 'PATCH',
+        body: remove
+          ? undefined
+          : JSON.stringify({
+              summary: body.title.trim(),
+              start: point(body.start),
+              end: point(body.end),
+            }),
+      });
+      if (res.status === 412)
+        return json({ error: 'This event changed. Refresh and try again.' });
+      if (!res.ok) throw Error();
+      return json({ ok: true });
+    }
     if (sending) {
       const to = rows
         .filter((r) => body.ids.includes(r.owner_id))
