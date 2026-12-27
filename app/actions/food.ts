@@ -283,13 +283,13 @@ async function addIngredientsToList(actor: Actor, batch: string, ingredients: In
   return { added, skipped };
 }
 
-export async function shopForRecipe(recipeId: number, batch: string): Promise<MutationResult<ShoppingResult>> {
+export async function shopForRecipe(recipeId: number, batch: string, selected?: number[]): Promise<MutationResult<ShoppingResult>> {
   try {
     const actor = await requireActor();
     const recipe = await ownedRecipe(actor, id.parse(recipeId));
     if (!recipe) return { ok: false, error: 'That recipe no longer exists.' };
     if (!recipe.ingredients.length) return { ok: false, error: 'This recipe has no ingredients yet. Edit it to add some.' };
-    return { ok: true, data: await addIngredientsToList(actor, batchKey.parse(batch), recipe.ingredients, 'recipe') };
+    return { ok: true, data: await addIngredientsToList(actor, batchKey.parse(batch), recipe.ingredients.filter((_, index) => !selected || selected.includes(index)), 'recipe') };
   } catch (error) {
     return fail(error, 'shopForRecipe');
   }
