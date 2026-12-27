@@ -1,4 +1,5 @@
 'use client';
+import { VoiceButton } from '@/components/food/voice-button';
 
 import { useMemo, useRef, useState } from 'react';
 import { Check, Loader2, Pencil, Plus, RotateCcw, Trash2, WifiOff } from 'lucide-react';
@@ -133,6 +134,7 @@ export function GroceryList({ initial }: { initial: GrocerySnapshot }) {
         </span>
       </div>
 
+      <div className="flex items-center gap-3"><VoiceButton label="Say an item" onResult={setName} /> Speak an item, then review and add it.</div>
       <form onSubmit={onAdd} className="flex flex-col gap-3 rounded-2xl bg-card border border-border/50 p-4 shadow-sm md:flex-row md:items-end">
         <div className="flex flex-1 flex-col gap-2">
           <Label htmlFor="grocery-name">Add an item</Label>
