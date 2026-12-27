@@ -26,7 +26,7 @@ async function init() {
     'CREATE TABLE IF NOT EXISTS family_google (house int, owner_id text, address text, credential text, sent timestamptz, PRIMARY KEY(house,owner_id))',
   );
 }
-const json = NextResponse.json;
+const json = NextResponse.json.bind(NextResponse);
 export async function GET(req: Request) {
   const actor = await requireParent(),
     u = new URL(req.url),
@@ -125,7 +125,7 @@ export async function POST(req: Request) {
     const house = actor.householdId;
     const rows = (
       await pool.query(
-        "SELECT g.* FROM family_google g JOIN household_members m ON m.household_id=g.house AND m.user_id=g.owner_id WHERE g.house=$1 AND m.role='parent'",
+        'SELECT g.*, m."displayName" FROM family_google g JOIN household_members m ON m."householdId"=g.house AND m."userId"=g.owner_id WHERE g.house=$1 AND m.role=\'parent\'',
         [house],
       )
     ).rows;
@@ -133,7 +133,10 @@ export async function POST(req: Request) {
       return json({
         parents: rows.map((r, i) => ({
           id: r.owner_id,
-          label: actor.role === 'parent' ? r.address : 'Parent ' + (i + 1),
+          label:
+            actor.role === 'parent'
+              ? r.address
+              : r.displayName || 'Parent ' + (i + 1),
         })),
       });
     const me = rows.find(
