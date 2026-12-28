@@ -11,7 +11,8 @@ export function Recovery({ready}:{ready:boolean}) {
   const [done,setDone]=useState(false);
   const [message,setMessage]=useState('');
   useEffect(()=>{
-    setToken(new URLSearchParams(location.hash.slice(1)).get('token') || '');
+    const value = new URLSearchParams(location.hash.slice(1)).get('token');
+    setToken(previous => previous ?? value ?? '');
     history.replaceState(null,'',location.pathname);
   },[]);
   return <AuthShell title={token?'Choose a new password':'Forgot your password?'}
