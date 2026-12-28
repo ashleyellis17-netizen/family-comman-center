@@ -85,6 +85,7 @@ export function AuthForm({ mode }: { mode: 'sign-in' | 'sign-up' }) {
         />
         {mode === 'sign-up' && <p className="text-sm text-muted-foreground">At least 8 characters.</p>}
       </div>
+      {mode === 'sign-in' && <Link href="/sign-in/recover" className="text-right font-bold text-primary underline">Forgot password?</Link>}
       {error && (
         <p role="alert" className="rounded-xl bg-destructive/10 px-4 py-3 text-sm font-semibold text-destructive">
           {error}

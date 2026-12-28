@@ -17,6 +17,25 @@ export const auth = betterAuth({
     enabled: true,
     autoSignIn: true,
     minPasswordLength: 8,
+    revokeSessionsOnPasswordReset: true,
+    resetPasswordTokenExpiresIn: 1800,
+    sendResetPassword: async ({ user, token }) => {
+      const key = process.env.RESEND_API_KEY;
+      if (!key) return;
+      const link = new URL('/sign-in/recover', process.env.BETTER_AUTH_URL || 'https://v0-family-command-center.vercel.app');
+      link.hash = new URLSearchParams({ token }).toString();
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          from: process.env.RESET_EMAIL_FROM || 'Family Command Center <onboarding@resend.dev>',
+          to: [user.email],
+          subject: 'Reset your Family Command Center password',
+          text: 'Open this single-use link within 30 minutes to choose a new password.\n\n' + link.href + '\n\nIf you did not request this, ignore this email.',
+        }),
+      });
+      if (!response.ok) console.error('Recovery email delivery failed', response.status);
+    },
   },
   trustedOrigins: [
     ...(process.env.NODE_ENV === 'development'
